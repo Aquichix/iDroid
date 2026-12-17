@@ -105,7 +105,7 @@ first-generation Valhall devices using Arm's stock `mali_kbase` kernel driver. T
 is pinned to the Android package from
 [JimVulkan/mali-panvk v1.7.0](https://github.com/JimVulkan/mali-panvk/releases/tag/v1.7.0),
 verified by SHA-256 before extraction, and its `android/NOTICE.txt` is carried into the
-app's license notices. PanVK is tried as an experimental driver after the system driver;
+app's license notices. PanVK is included in iDroid's experimental driver-probe sequence;
 its inclusion does not imply that every Mali device or every iDroid rendering path works.
 The release lists Mali-G68 support and a tested Mali-G68 device, but this does not establish
 compatibility with every Mali-G68 SoC or vendor kernel. In particular, the Redmi Note's
