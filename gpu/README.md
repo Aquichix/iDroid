@@ -100,6 +100,16 @@ Where the device's own driver is below the floor and the package carries Turnip
 hooks and `libidroid_vulkan.so`, which `build-apk.sh` packs as native libraries), the host
 is started again with `--driver` on the package's library directory, and Turnip draws:
 the Adreno 740's case ([docs/gpu/adreno-740-turnip.md](../docs/gpu/adreno-740-turnip.md)).
+The APK workflow also bundles PanVK r11 (`libvulkan_panfrost.so`) for Mali Bifrost and
+first-generation Valhall devices using Arm's stock `mali_kbase` kernel driver. The binary
+is pinned to the Android package from
+[JimVulkan/mali-panvk v1.7.0](https://github.com/JimVulkan/mali-panvk/releases/tag/v1.7.0),
+verified by SHA-256 before extraction, and its `android/NOTICE.txt` is carried into the
+app's license notices. PanVK is included in iDroid's experimental driver-probe sequence;
+its inclusion does not imply that every Mali device or every iDroid rendering path works.
+The release lists Mali-G68 support and a tested Mali-G68 device, but this does not establish
+compatibility with every Mali-G68 SoC or vendor kernel. In particular, the Redmi Note's
+Dimensity 1080 still needs an on-device probe and rendering tests.
 `files/gpu-driver` keeps which driver the last host took a device with (and an optional
 third line, `adapt` or `small`, when the winning attempt used a reduced mode after a
 capability refusal), tried first at the next boot while the package and the system are the
