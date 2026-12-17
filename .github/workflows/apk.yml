@@ -293,7 +293,7 @@ jobs:
       - name: Fetch and verify PanVK Mali driver
         if: steps.driver.outputs.cache-hit != 'true'
         env:
-          PANVK_URL: https://github.com/JimVulkan/mali-panvk/releases/download/v1.7.0/mali-panvk-27.0.0-devel-r11.zip
+          PANVK_URL: https://github.com/JimVulkan/mali-panvk/releases/download/v${{ env.PANVK_VERSION }}/mali-panvk-27.0.0-devel-r11.zip
         run: |
           mkdir -p build/gpu/panvk
           curl --fail --location --retry 3 "$PANVK_URL" -o build/gpu/panvk/panvk.zip
