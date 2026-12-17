@@ -53,6 +53,8 @@ env:
   RVG_COMMITTED_METALLIBS: 1
   NDK_VERSION: 29.0.14206865
   XCODE_VERSION: "27.2"
+  PANVK_VERSION: "1.7.0"
+  PANVK_SHA256: "fb2ddaa2456988e458fc39ece5ede507729c22f138477f481e185d38596b8dc3"
 
 jobs:
   ios-kept:
@@ -204,7 +206,7 @@ jobs:
         id: driver
         with:
           path: build/gpu/driver
-          key: driver-${{ env.NDK_VERSION }}-${{ hashFiles('gpu/sources.lock', 'gpu/patches/mesa/**', 'scripts/build-gpu.sh', 'scripts/source-terms.py', 'gpu/host/vulkan_shim.*', 'gpu/host/vulkan_adapt*', 'gpu/env.sh') }}
+          key: driver-${{ env.NDK_VERSION }}-${{ env.PANVK_SHA256 }}-${{ hashFiles('gpu/sources.lock', 'gpu/patches/mesa/**', 'scripts/build-gpu.sh', 'scripts/source-terms.py', 'gpu/host/vulkan_shim.*', 'gpu/host/vulkan_adapt*', 'gpu/env.sh') }}
 
       - name: GPU sources
         if: steps.gpu-dist.outputs.cache-hit != 'true'
@@ -288,7 +290,45 @@ jobs:
       - name: GPU host
         run: scripts/build-gpu.sh host
 
-      - name: Turnip and libadrenotools (gpu-host --driver)
+      - name: Fetch and verify PanVK Mali driver
+        if: steps.driver.outputs.cache-hit != 'true'
+        env:
+          PANVK_URL: https://github.com/JimVulkan/mali-panvk/releases/download/v1.7.0/mali-panvk-27.0.0-devel-r11.zip
+        run: |
+          mkdir -p build/gpu/panvk
+          curl --fail --location --retry 3 "$PANVK_URL" -o build/gpu/panvk/panvk.zip
+          echo "$PANVK_SHA256  build/gpu/panvk/panvk.zip" | sha256sum --check -
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import zipfile
+
+          archive = pathlib.Path("build/gpu/panvk/panvk.zip")
+          out = pathlib.Path("build/gpu/panvk")
+          with zipfile.ZipFile(archive) as z:
+              names = set(z.namelist())
+              required = {"meta.json", "libvulkan_panfrost.so", "NOTICE.txt"}
+              missing = required - names
+              if missing: raise SystemExit(f"PanVK package is missing: {sorted(missing)}")
+              meta = json.loads(z.read("meta.json"))
+              if meta.get("libraryName") != "libvulkan_panfrost.so" or meta.get("minApi") != 31:
+                  raise SystemExit(f"Unexpected PanVK package metadata: {meta}")
+              if "Mesa 27.0.0-devel" not in meta.get("name", ""):
+                  raise SystemExit(f"Unexpected PanVK version: {meta.get('name')}")
+              library = z.read("libvulkan_panfrost.so")
+              if len(library) < 64 or library[:4] != bytes((127, 69, 76, 70)) or library[4:6] != bytes((2, 1)):
+                  raise SystemExit("PanVK library is not a 64-bit little-endian ELF")
+              if int.from_bytes(library[18:20], "little") != 183:
+                  raise SystemExit("PanVK library is not AArch64")
+              (out / "libvulkan_panfrost.so").write_bytes(library)
+              (out / "NOTICE.txt").write_bytes(z.read("NOTICE.txt"))
+          PY
+          test -s build/gpu/panvk/libvulkan_panfrost.so
+          test -s build/gpu/panvk/NOTICE.txt
+          echo "PANVK=$GITHUB_WORKSPACE/build/gpu/panvk/libvulkan_panfrost.so" >> "$GITHUB_ENV"
+          echo "PANVK_NOTICES=$GITHUB_WORKSPACE/build/gpu/panvk/NOTICE.txt" >> "$GITHUB_ENV"
+
+      - name: Turnip, PanVK and libadrenotools (gpu-host --driver)
         if: steps.driver.outputs.cache-hit != 'true'
         run: |
           scripts/gpu-sources.sh libadrenotools mesa
@@ -297,6 +337,8 @@ jobs:
           # Ubuntu's Meson is older than the one Mesa's meson.build asks for.
           python3 -m pip install --user --break-system-packages meson mako packaging pyyaml
           PATH="$HOME/.local/bin:$PATH" scripts/build-gpu.sh driver
+          test -s build/gpu/driver/libvulkan_panfrost.so
+          grep -q "PanVK" build/gpu/driver/LICENSES.txt
       - uses: actions/cache/save@v6
         if: github.event_name != 'pull_request' && steps.driver.outputs.cache-hit != 'true'
         with:
@@ -324,6 +366,8 @@ jobs:
           scripts/build-apk.sh | tee build/apk.log
           # Every part is in it: build-apk.sh only warns about a missing one.
           if grep '^build-apk.sh: no' build/apk.log; then exit 1; fi
+          unzip -l build/apk/idroid.apk | grep -q 'lib/arm64-v8a/libvulkan_panfrost.so'
+          unzip -p build/apk/idroid.apk assets/NOTICES.txt | grep -q 'PanVK for Mali on kbase'
           echo "version=$(sed -n 's/^build-apk.sh: version \([^ ]*\) .*/\1/p' build/apk.log)" >> "$GITHUB_OUTPUT"
           NAME=iDroid-${GITHUB_REF_NAME//\//-}
           [[ "$GITHUB_REF" == refs/tags/* ]] || NAME=iDroid-$(git rev-parse --short HEAD)
